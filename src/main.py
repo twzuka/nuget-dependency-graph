@@ -2,20 +2,21 @@
 
 import argparse
 import sys
+from pathlib import Path
 
 if not __package__:
-    from pathlib import Path
-
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.config import ConfigError, load_config
 from src.graph import GraphError, build_graph, load_order
 from src.nuget import NuGetError, get_dependencies, print_dependencies
+from src.output import OutputError, ascii_tree, export_graph
 
 DEFAULT_CONFIG = "config.yaml"
 EXIT_SUCCESS = 0
 EXIT_CONFIG_ERROR = 1
 EXIT_DATA_ERROR = 2
+EXIT_OUTPUT_ERROR = 3
 
 
 def parse_args(argv):
@@ -36,7 +37,7 @@ def parse_args(argv):
     )
     modes.add_argument(
         "--direct", action="store_true",
-        help="только прямые зависимости NuGet по всем платформам",
+        help="показать прямые зависимости по всем платформам",
     )
     return parser.parse_args(argv)
 
@@ -49,7 +50,7 @@ def report_errors(error):
 
 
 def run(config, args):
-    """Выводит прямые зависимости или список смежности всего графа."""
+    """Выполняет выбранный запрос или сохраняет граф в двух форматах."""
     if args.direct and not config.test_mode:
         dependencies = get_dependencies(
             config.repository, config.package, config.version
@@ -63,10 +64,16 @@ def run(config, args):
         for index, node in enumerate(order, 1):
             print(f"{index}. {node}")
         return
-    for node, children in graph.items():
-        print(f"{node}: {', '.join(map(str, children)) or '-'}")
-        if args.direct:
-            break
+    if args.direct:
+        root = next(iter(graph))
+        print(f"{root}: {', '.join(map(str, graph[root])) or '-'}")
+        return
+    image, source = export_graph(graph, config.output_image)
+    if config.ascii_tree:
+        for line in ascii_tree(graph):
+            print(line)
+    print(f"PNG: {image}")
+    print(f"Mermaid: {source}")
 
 
 def main(argv=None):
@@ -80,6 +87,9 @@ def main(argv=None):
     except (NuGetError, GraphError) as error:
         print(f"Ошибка получения зависимостей: {error}", file=sys.stderr)
         return EXIT_DATA_ERROR
+    except OutputError as error:
+        print(f"Ошибка записи графа: {error}", file=sys.stderr)
+        return EXIT_OUTPUT_ERROR
     return EXIT_SUCCESS
 
 

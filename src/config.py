@@ -72,6 +72,13 @@ def load_config(path):
     values, problems = validate_values(raw, config_path.parent)
     if problems:
         raise ConfigError(problems)
+    inputs = {config_path.resolve()}
+    if values[KEY_TEST_MODE]:
+        inputs.add(Path(values[KEY_REPOSITORY]).resolve())
+    image = Path(values[KEY_OUTPUT_IMAGE])
+    outputs = {image.resolve(), image.with_suffix(".mmd").resolve()}
+    if inputs & outputs:
+        raise ConfigError(["output_image: имя совпадает с входным файлом"])
     return Config(**values)
 
 
