@@ -1,0 +1,7 @@
+package: Microsoft.Extensions.Configuration.Json
+repository: https://api.nuget.org/v3/index.json
+test_mode: false
+version: "8.0.0"
+framework: net8.0
+output_image: json.png
+ascii_tree: true

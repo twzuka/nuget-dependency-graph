@@ -1,0 +1,6 @@
+package: A
+repository: cycle.txt
+test_mode: true
+version: "1.0.0"
+output_image: cycle.png
+ascii_tree: true

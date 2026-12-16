@@ -4,3 +4,4 @@ test_mode: false
 version: "8.0.0"
 output_image: graph.png
 ascii_tree: true
+framework: net8.0

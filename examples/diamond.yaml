@@ -1,0 +1,6 @@
+package: A
+repository: diamond.txt
+test_mode: true
+version: "1.0.0"
+output_image: diamond.png
+ascii_tree: true

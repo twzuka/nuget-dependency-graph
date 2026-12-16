@@ -2,17 +2,18 @@
 
 import json
 from dataclasses import dataclass
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from xml.etree import ElementTree
 
 from .config import check_package, check_url
+from .frameworks import select_groups
+from .versions import normalize_version, select_version
 
 HTTP_TIMEOUT = 20
 HTTP_NOT_FOUND = 404
 PACKAGE_BASE_TYPE = "PackageBaseAddress/3.0.0"
-MIN_VERSION_PARTS = 3
-MAX_VERSION_PARTS = 4
 
 
 class NuGetError(Exception):
@@ -39,7 +40,7 @@ def fetch_bytes(url):
         else:
             message = f"ошибка HTTP {error.code}"
         raise NuGetError(f"{message}: {url}") from error
-    except (URLError, OSError, ValueError) as error:
+    except (URLError, OSError, HTTPException, ValueError) as error:
         raise NuGetError(f"не удалось загрузить {url}: {error}") from error
 
 
@@ -77,20 +78,6 @@ def find_package_base(resources):
     raise NuGetError("в репозитории нет ресурса PackageBaseAddress/3.0.0")
 
 
-def normalize_version(version):
-    """Нормализует версию NuGet для URL; вход проверяется конфигурацией."""
-    core, separator, suffix = version.split("+", 1)[0].partition("-")
-    numbers = [part.lstrip("0") or "0" for part in core.split(".")]
-    while len(numbers) < MIN_VERSION_PARTS:
-        numbers.append("0")
-    if len(numbers) == MAX_VERSION_PARTS and numbers[-1] == "0":
-        numbers.pop()
-    normalized = ".".join(numbers)
-    if separator:
-        normalized += "-" + suffix
-    return normalized.lower()
-
-
 def build_nuspec_url(base_address, package, version):
     """Строит URL манифеста только запрошенной версии пакета."""
     name = package.lower()
@@ -102,7 +89,7 @@ def read_metadata(data):
     """Разбирает XML .nuspec с пространством имён или без него."""
     try:
         root = ElementTree.fromstring(data)
-    except ElementTree.ParseError as error:
+    except (ElementTree.ParseError, LookupError, ValueError) as error:
         raise NuGetError(f"некорректный XML .nuspec: {error}") from error
     for element in root.iter():
         element.tag = element.tag.rsplit("}", 1)[-1]
@@ -134,21 +121,25 @@ def read_dependency(element, framework):
     return Dependency(package, version, framework)
 
 
-def parse_dependencies(data, package, version):
-    """Извлекает все прямые зависимости из всех групп платформ .nuspec."""
+def parse_dependencies(data, package, version, framework=""):
+    """Извлекает зависимости всех групп или выбранной платформы."""
     metadata = read_metadata(data)
     verify_identity(metadata, package, version)
     container = metadata.find("dependencies")
     if container is None:
         return []
-    dependencies = []
-    for element in container:
-        if element.tag == "dependency":
-            dependencies.append(read_dependency(element, ""))
-        elif element.tag == "group":
-            framework = element.get("targetFramework", "").strip()
-            for child in element.findall("dependency"):
-                dependencies.append(read_dependency(child, framework))
+    dependencies = [
+        read_dependency(child, "")
+        for child in container.findall("dependency")
+    ]
+    try:
+        groups = select_groups(container.findall("group"), framework)
+    except ValueError as error:
+        raise NuGetError(f"{package} {version}: {error}") from error
+    for group in groups:
+        name = group.get("targetFramework", "").strip()
+        for child in group.findall("dependency"):
+            dependencies.append(read_dependency(child, name))
     return dependencies
 
 
@@ -169,3 +160,47 @@ def print_dependencies(package, version, dependencies):
         framework = dependency.framework or "без указания платформы"
         constraint = dependency.version or "версия не ограничена"
         print(f"- {dependency.package} {constraint} [{framework}]")
+
+
+def available_versions(base, name):
+    """Получает список опубликованных версий пакета."""
+    url = f"{base.rstrip('/')}/{name.lower()}/index.json"
+    try:
+        data = json.loads(fetch_bytes(url))
+    except ValueError as error:
+        raise NuGetError(f"{name}: неверный JSON списка версий") from error
+    versions = data.get("versions") if isinstance(data, dict) else None
+    if not isinstance(versions, list) or not all(
+        isinstance(item, str) for item in versions
+    ):
+        raise NuGetError(f"{name}: некорректный список versions")
+    return versions
+
+
+class NuGetRepository:
+    """Клиент одного источника с кэшем версий на время обхода."""
+
+    def __init__(self, repository, framework=""):
+        """Находит адрес хранилища один раз для всего графа."""
+        self.base = get_package_base(repository)
+        self.framework = framework
+        self.versions = {}
+
+    def resolve(self, dependency):
+        """Выбирает версию, не меняя ограничений других рёбер."""
+        name = dependency.package.lower()
+        if name not in self.versions:
+            self.versions[name] = available_versions(self.base, name)
+        try:
+            return select_version(self.versions[name], dependency.version)
+        except ValueError as error:
+            raise NuGetError(f"{dependency.package}: {error}") from error
+
+    def children(self, name, version):
+        """Возвращает пары имени и версии для соседних вершин."""
+        url = build_nuspec_url(self.base, name, version)
+        dependencies = parse_dependencies(
+            fetch_bytes(url), name, version, self.framework
+        )
+        for dep in dependencies:
+            yield dep.package, self.resolve(dep)

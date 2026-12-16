@@ -30,7 +30,7 @@ def run_main(config):
     """Возвращает код завершения, stdout и stderr консольного приложения."""
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
-        code = app.main([str(CONFIGS / config)])
+        code = app.main([str(CONFIGS / config), "--direct"])
     return code, out.getvalue(), err.getvalue()
 
 
@@ -187,7 +187,7 @@ class RepositoryTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    """Консольный вывод второго этапа и коды завершения."""
+    """Консольный вывод прямых зависимостей и коды завершения."""
 
     def test_dependencies_are_printed(self):
         """Выводятся зависимости с версиями и платформой."""
@@ -231,14 +231,14 @@ class MainTest(unittest.TestCase):
         self.assertIn("HTTP 404", err)
         self.assertNotIn("Traceback", err)
 
-    def test_test_graph_is_not_implemented_early(self):
-        """Тестовый граф относится к этапу 3 и не запускает HTTP-загрузку."""
-        with patch("src.main.get_dependencies") as get_dependencies:
+    def test_offline_dependencies(self):
+        """Локальные зависимости можно вывести без сетевых запросов."""
+        with patch("src.nuget.urlopen") as request:
             code, out, err = run_main("valid_test_mode.yaml")
-        get_dependencies.assert_not_called()
-        self.assertEqual(code, app.EXIT_DATA_ERROR)
-        self.assertEqual(out, "")
-        self.assertIn("этапом 3", err)
+        request.assert_not_called()
+        self.assertEqual(code, app.EXIT_SUCCESS)
+        self.assertEqual(out, "A: B, C\n")
+        self.assertEqual(err, "")
 
 
 if __name__ == "__main__":

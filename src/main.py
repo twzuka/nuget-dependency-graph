@@ -3,15 +3,14 @@
 import argparse
 import sys
 
-if __package__:
-    from .config import ConfigError, load_config
-    from .nuget import NuGetError, get_dependencies, print_dependencies
-else:
+if not __package__:
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from src.config import ConfigError, load_config
-    from src.nuget import NuGetError, get_dependencies, print_dependencies
+
+from src.config import ConfigError, load_config
+from src.graph import GraphError, build_graph
+from src.nuget import NuGetError, get_dependencies, print_dependencies
 
 DEFAULT_CONFIG = "config.yaml"
 EXIT_SUCCESS = 0
@@ -30,6 +29,10 @@ def parse_args(argv):
         default=DEFAULT_CONFIG,
         help=f"путь к YAML-конфигурации (по умолчанию {DEFAULT_CONFIG})",
     )
+    parser.add_argument(
+        "--direct", action="store_true",
+        help="только прямые зависимости NuGet по всем платформам",
+    )
     return parser.parse_args(argv)
 
 
@@ -40,27 +43,32 @@ def report_errors(error):
         print(f"  - {problem}", file=sys.stderr)
 
 
+def run(config, args):
+    """Выводит прямые зависимости или список смежности всего графа."""
+    if args.direct and not config.test_mode:
+        dependencies = get_dependencies(
+            config.repository, config.package, config.version
+        )
+        print_dependencies(config.package, config.version, dependencies)
+        return
+    graph = build_graph(config)
+    for node, children in graph.items():
+        print(f"{node}: {', '.join(map(str, children)) or '-'}")
+        if args.direct:
+            break
+
+
 def main(argv=None):
     """Запускает приложение и возвращает код завершения."""
     args = parse_args(argv)
     try:
-        config = load_config(args.config)
+        run(load_config(args.config), args)
     except ConfigError as error:
         report_errors(error)
         return EXIT_CONFIG_ERROR
-    try:
-        if config.test_mode:
-            raise NuGetError(
-                "чтение тестового графа предусмотрено этапом 3; "
-                "для NuGet задайте test_mode: false"
-            )
-        dependencies = get_dependencies(
-            config.repository, config.package, config.version
-        )
-    except NuGetError as error:
+    except (NuGetError, GraphError) as error:
         print(f"Ошибка получения зависимостей: {error}", file=sys.stderr)
         return EXIT_DATA_ERROR
-    print_dependencies(config.package, config.version, dependencies)
     return EXIT_SUCCESS
 
 

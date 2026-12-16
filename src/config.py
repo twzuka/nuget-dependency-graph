@@ -14,6 +14,7 @@ KEY_TEST_MODE = "test_mode"
 KEY_VERSION = "version"
 KEY_OUTPUT_IMAGE = "output_image"
 KEY_ASCII_TREE = "ascii_tree"
+KEY_FRAMEWORK = "framework"
 KNOWN_KEYS = (
     KEY_PACKAGE,
     KEY_REPOSITORY,
@@ -53,10 +54,12 @@ class Config:
     version: str
     output_image: str
     ascii_tree: bool
+    framework: str = ""
 
     def items(self):
         """Возвращает пары (ключ, значение) в порядке из конфига."""
-        return [(key, getattr(self, key)) for key in KNOWN_KEYS]
+        keys = KNOWN_KEYS + ((KEY_FRAMEWORK,) if self.framework else ())
+        return [(key, getattr(self, key)) for key in keys]
 
 
 def load_config(path):
@@ -117,7 +120,7 @@ def check_keys(raw):
     problems += [
         f"неизвестный параметр '{key}'"
         for key in raw
-        if key not in KNOWN_KEYS
+        if key not in KNOWN_KEYS and key != KEY_FRAMEWORK
     ]
     return problems
 
@@ -135,12 +138,25 @@ def validate_values(raw, base_dir):
         (KEY_OUTPUT_IMAGE, check_output_image, ()),
         (KEY_ASCII_TREE, check_flag, ()),
     ]
+    if KEY_FRAMEWORK in raw:
+        checks.append((KEY_FRAMEWORK, check_framework, ()))
     for key, check, extra in checks:
         try:
             values[key] = check(raw[key], *extra)
         except ValueError as error:
             problems.append(f"{key}: {error}")
+    if test_mode is True and KEY_PACKAGE in values:
+        if not re.fullmatch("[A-Z]", values[KEY_PACKAGE]):
+            problems.append("package: ожидается одна буква A-Z")
     return values, problems
+
+
+def check_framework(value):
+    """Проверяет имя целевой платформы."""
+    name = require_text(value)
+    if not re.fullmatch(r"[.]?[a-zA-Z][a-zA-Z0-9.-]*", name):
+        raise ValueError("ожидается имя платформы, например net8.0")
+    return name
 
 
 def require_text(value):
@@ -188,7 +204,10 @@ def check_repository(value, test_mode, base_dir):
 def check_url(location):
     """Проверяет, что location является URL с протоколом http(s)."""
     parsed = urlparse(location)
-    if parsed.scheme not in URL_SCHEMES or not parsed.netloc:
+    if (
+        parsed.scheme not in URL_SCHEMES or not parsed.hostname
+        or any(char.isspace() for char in location)
+    ):
         raise ValueError(
             f"'{location}' не является URL вида https://host/..."
         )

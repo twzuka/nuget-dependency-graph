@@ -1,4 +1,4 @@
-"""Тесты загрузки и проверки конфигурации (этап 1)."""
+"""Тесты загрузки и проверки конфигурации."""
 
 import io
 import unittest
@@ -6,7 +6,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from src import main as app
-from src.config import ConfigError, load_config
+from src.config import ConfigError, check_framework, load_config
 
 CONFIGS = Path(__file__).resolve().parent / "configs"
 REPOS = Path(__file__).resolve().parent / "repos"
@@ -82,6 +82,12 @@ class InvalidConfigTest(unittest.TestCase):
                 self.assertEqual(out, "")
                 self.assertIn(expected, err)
                 self.assertNotIn("Traceback", err)
+
+    def test_invalid_framework(self):
+        """Проверяется и необязательный параметр платформы."""
+        for value in (True, "", "net 8.0"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                check_framework(value)
 
     def test_all_problems_reported_at_once(self):
         """Ошибки во всех параметрах перечисляются за один запуск."""
