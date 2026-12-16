@@ -9,7 +9,29 @@
 | [json.yaml](json.yaml) | Microsoft.Extensions.Configuration.Json 8.0.0 | 10 | 18 | `json.png` и `json.mmd` |
 
 Все три конфигурации используют `net8.0`. Число узлов включает корневой пакет.
-[Граф Microsoft.Extensions.Logging](../README.md) приведён на главной странице.
+
+## Microsoft.Extensions.Logging
+
+Команда `./run.sh` читает `config.yaml`. Здесь три пакета зависят от
+`Microsoft.Extensions.DependencyInjection.Abstractions`.
+
+```mermaid
+flowchart TD
+    n0["Microsoft.Extensions.Logging 8.0.0"]
+    n1["Microsoft.Extensions.DependencyInjection 8.0.0"]
+    n2["Microsoft.Extensions.Logging.Abstractions 8.0.0"]
+    n3["Microsoft.Extensions.Options 8.0.0"]
+    n4["Microsoft.Extensions.DependencyInjection.Abstractions 8.0.0"]
+    n5["Microsoft.Extensions.Primitives 8.0.0"]
+    n0 --> n1
+    n0 --> n2
+    n0 --> n3
+    n1 --> n4
+    n2 --> n4
+    n3 --> n4
+    n3 --> n5
+    style n0 fill:#12466b,stroke:#12466b,color:#fff
+```
 
 ## Одна прямая зависимость
 
@@ -103,12 +125,12 @@ dotnet nuget why Probe.csproj Microsoft.Extensions.DependencyInjection.Abstracti
 `dotnet nuget why` показывает только пути к выбранной библиотеке. Для
 `Microsoft.Extensions.DependencyInjection.Abstractions` они проходят через
 `Microsoft.Extensions.DependencyInjection`, `Microsoft.Extensions.Logging.Abstractions`
-и `Microsoft.Extensions.Options`. На [полной диаграмме](../README.md) также видна ветвь
+и `Microsoft.Extensions.Options`. На [полной диаграмме](#microsoftextensionslogging) также видна ветвь
 `Microsoft.Extensions.Primitives`, которая не ведёт к запрошенной библиотеке.
 
 Для оставшихся примеров замените пакет и версию в `dotnet add package`.
-В `dotnet nuget why` укажите `Serilog` для первого примера или `Microsoft.Extensions.Primitives`
-для второго.
+В `dotnet nuget why` укажите `Serilog` для `Serilog.Sinks.Console` или
+`Microsoft.Extensions.Primitives` для `Microsoft.Extensions.Configuration.Json`.
 
 ### Почему журнал установки отличается от порядка загрузки
 
