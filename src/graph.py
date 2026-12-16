@@ -3,6 +3,7 @@
 import re
 from collections import deque
 from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 from .nuget import NuGetRepository
@@ -90,3 +91,12 @@ def build_graph(config):
     repository = NuGetRepository(config.repository, config.framework)
     root = Package(config.package, normalize_version(config.version))
     return breadth_first(root, repository.children)
+
+
+def load_order(graph):
+    """Ставит зависимости перед потребителями или сообщает путь цикла."""
+    try:
+        return tuple(TopologicalSorter(graph).static_order())
+    except CycleError as error:
+        path = " -> ".join(map(str, reversed(error.args[1])))
+        raise GraphError(f"циклическая зависимость: {path}") from error
